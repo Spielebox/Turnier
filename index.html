@@ -724,7 +724,7 @@ const SAYINGS = [
   'Kurz durchschnaufen', 'Trinken nicht vergessen!', 'Taktikbesprechung', 'Die Bank ist warm',
   'Ersatzbank de luxe', 'Kräfte sammeln fürs Comeback', 'Jetzt wird nur zugeschaut … und kommentiert',
   'Edelreservisten', 'Schöpferische Pause', 'Fachpublikum', 'Schnürsenkel-Kontrolle', 'Coaching vom Spielfeldrand',
-  'Wer sitzt, verliert kein Spiel', 'Wellnessbereich', 'Videoanalyse ohne Video'
+  'Wer sitzt, verliert kein Spiel', 'Wellnessbereich'
 ];
 const sayingFor = (t, i) => SAYINGS[([...t.id].reduce((a, c) => a + c.charCodeAt(0), 0) + i * 7) % SAYINGS.length];
 const chunk = (a, n) => a.length ? [a.slice(0, n), ...chunk(a.slice(n), n)] : [];
