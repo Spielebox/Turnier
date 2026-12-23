@@ -230,6 +230,13 @@ function save() {
   } catch (e) { saveFailed = true; }
 }
 
+// Beendete Turniere werden geschlossen und nur über die Liste wieder geöffnet
+let justFinished = false;
+const closeDone = () => {
+  const t = S.tournaments.find(t => t.id === S.current);
+  if (t && t.done) { S.current = null; justFinished = false; save(); }
+};
+closeDone();
 let view = S.current ? 'round' : 'start';
 let setup = null;      // Entwurf für ein neues Turnier
 let shown = null;      // angezeigte Runde (Index)
@@ -336,6 +343,7 @@ function animateDraw() {
 function finish() {
   const t = T();
   t.done = true;
+  justFinished = true;
   view = 'rank';
   save(); close(); render(); scrollTo(0, 0);
 }
@@ -519,7 +527,7 @@ function importFile(e) {
     try { d = JSON.parse(rd.result); } catch (x) {}
     if (!valid(d)) return ask('Datei nicht lesbar', 'Das ist keine Sicherung dieser App.', [['OK']]);
     ask('Sicherung laden?', 'Alle Spieler und Turniere auf diesem Gerät werden ersetzt.', [
-      ['Ersetzen', () => { S = d; setup = null; shown = null; save(); view = S.current ? 'round' : 'start'; render(); }],
+      ['Ersetzen', () => { S = d; setup = null; shown = null; save(); closeDone(); view = S.current ? 'round' : 'start'; render(); }],
       ['Abbrechen']
     ]);
   };
@@ -550,6 +558,7 @@ function editPlayer(id) {
 
 const actions = {
   go(v) {
+    if (v === 'start' || (justFinished && v !== 'rank')) closeDone();
     if (v === 'round' && !T()) v = 'start';
     view = v; shown = null; render(); scrollTo(0, 0);
   },
@@ -568,7 +577,7 @@ const actions = {
     S.tournaments.push(t); S.current = t.id; setup = null;
     drawRound(false);
   },
-  load(v) { S.current = v; shown = null; view = 'round'; save(); render(); scrollTo(0, 0); },
+  load(v) { justFinished = false; S.current = v; shown = null; view = 'round'; save(); render(); scrollTo(0, 0); },
   delT(v) {
     const t = S.tournaments.find(t => t.id === v);
     ask(`„${t.name}“ löschen?`, 'Das Turnier mit allen Ergebnissen wird endgültig gelöscht.', [
