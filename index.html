@@ -68,6 +68,49 @@ nav button.act{color:var(--ac);font-weight:800}
 .slot.set{border:2px solid var(--ac);background:var(--c);color:var(--on);font-weight:700;animation:pop .35s ease-out}
 @keyframes pop{0%{transform:scale(.85)}60%{transform:scale(1.05)}100%{transform:scale(1)}}
 @keyframes wiggle{from{transform:rotate(-14deg)}to{transform:rotate(14deg)}}
+.col{display:flex;flex-direction:column;gap:12px;min-width:0}
+.courts,.round{display:flex;flex-direction:column;gap:12px}
+.sw{display:flex;justify-content:space-between;align-items:center;background:#fff;border:0;width:100%;min-height:52px;text-align:left}
+.sw i{width:50px;height:30px;border-radius:15px;background:#c5cbbd;position:relative;flex:none}
+.sw i:after{content:"";position:absolute;width:26px;height:26px;border-radius:13px;background:#fff;top:2px;left:2px;transition:left .15s}
+.sw[aria-checked=true] i{background:#1f8a4c}.sw[aria-checked=true] i:after{left:22px}
+#board,#pic{position:fixed;inset:0;z-index:20;overflow:auto;padding:calc(16px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left))}
+#board{background:#14241d;color:#fff;--fs:30px}
+#board .top{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px}
+#board .top b{font-size:calc(var(--fs) + 8px)}
+#board button{background:transparent;color:#fff}
+#board .grid{display:grid;grid-template-columns:1fr;gap:14px}
+#board .court{background:#24342d;border-radius:20px;padding:14px;display:flex;flex-direction:column;gap:8px}
+#board .court>b{color:#d8f24a;font-size:calc(var(--fs) - 4px)}
+#board .t{background:#fff;color:#14241d;border-radius:14px;padding:12px;text-align:center;font-weight:800;font-size:var(--fs);overflow-wrap:anywhere}
+#board .vs{color:#c5cbbd;font-size:16px}
+#board .rest{margin-top:14px;background:#24342d;border-radius:16px;padding:14px;font-size:calc(var(--fs) - 4px)}
+#board .rest b{color:#d8f24a}
+#pic{background:rgba(10,20,15,.92);display:flex;flex-direction:column;gap:10px;align-items:center;color:#fff;text-align:center}
+#pic img{width:100%;max-width:540px;height:auto;border-radius:12px}
+#pic button{width:100%;max-width:540px;flex:none}
+@media (min-width:700px){
+  #app{max-width:none}
+  main{max-width:760px;margin:0 auto}
+  main.roundview{max-width:none;padding:20px 24px}
+  .courts{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  .team{min-height:76px;font-size:24px}
+  nav button{font-size:18px}
+  #board{--fs:40px}
+  #board .grid{grid-template-columns:1fr 1fr}
+}
+@media (min-width:700px) and (min-height:600px){
+  header{padding-left:32px;min-height:150px}
+  header h1{font-size:40px}
+  header .sub{font-size:17px}
+  header svg{width:250px;right:30px}
+  header img{width:155px;right:14px}
+  header img.neutral{width:auto;height:110px;right:50px}
+}
+@media (min-width:1000px){
+  .round{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;align-items:start}
+  .round .grid2{grid-template-columns:1fr}
+}
 </style>
 </head>
 <body>
@@ -443,6 +486,180 @@ function header(sub, title, sport) {
 
 const ICON = d => `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
 
+/* ---------- Aushang ---------- */
+function board() {
+  const t = T(), r = t.rounds[shown];
+  const el = document.createElement('div');
+  el.id = 'board';
+  el.innerHTML = `<div class="top"><b>Runde ${shown + 1}</b><button>✕ Schließen</button></div>
+    <div class="grid">${r.matches.map((m, i) => `<div class="court"><b>PLATZ ${i + 1}</b><div class="t">${esc(m.a.map(nameOf).join(' & '))}</div><div class="vs">gegen</div><div class="t">${esc(m.b.map(nameOf).join(' & '))}</div></div>`).join('')}</div>
+    ${r.pause.length ? `<div class="rest"><b>Pause:</b> ${r.pause.map(id => esc(nameOf(id))).join(', ')}</div>` : ''}`;
+  el.querySelector('button').onclick = () => el.remove();
+  document.body.appendChild(el);
+}
+
+/* ---------- Display anlassen ---------- */
+let lock = null;
+async function keepAwake() {
+  if (!('wakeLock' in navigator)) return;
+  try {
+    if (S.awake && document.visibilityState === 'visible') {
+      if (!lock || lock.released) lock = await navigator.wakeLock.request('screen');
+    } else if (lock) { await lock.release(); lock = null; }
+  } catch (e) {}
+}
+document.addEventListener('visibilitychange', keepAwake);
+// nach dem Start darf iOS die Sperre erst nach einem Tippen erteilen
+document.addEventListener('click', () => { if (S.awake) keepAwake(); });
+
+/* ---------- Bild zum Teilen ---------- */
+const PICS = {};
+Object.entries(IMG).forEach(([k, src]) => { PICS[k] = new Image(); PICS[k].src = src; });
+const FONT = 'system-ui,-apple-system,Roboto,sans-serif';
+
+function shareImage(kind) {
+  const t = T(), sp = SPORTS[t.sport], W = 540;
+  const list = kind === 'rank' ? ranking(t) : null;
+  const r = kind === 'round' ? t.rounds[shown] : null;
+  const winners = list && t.done ? list.filter(x => x.rank === 1 && x.s > 0) : [];
+  const cv = document.createElement('canvas'), c = cv.getContext('2d');
+  const font = (size, bold) => { c.font = `${bold ? 800 : 400} ${size}px ${FONT}`; };
+  const text = (str, x, y, size, bold, color, max, align) => {
+    font(size, bold);
+    while (max && size > 11 && c.measureText(str).width > max) font(--size, bold);
+    c.fillStyle = color; c.textAlign = align || 'left'; c.textBaseline = 'middle';
+    c.fillText(str, x, y, max || undefined);
+  };
+  const box = (x, y, w, h, rad, fill, stroke) => {
+    c.beginPath();
+    c.moveTo(x + rad, y);
+    c.arcTo(x + w, y, x + w, y + h, rad); c.arcTo(x + w, y + h, x, y + h, rad);
+    c.arcTo(x, y + h, x, y, rad); c.arcTo(x, y, x + w, y, rad);
+    c.closePath();
+    if (fill) { c.fillStyle = fill; c.fill(); }
+    if (stroke) { c.strokeStyle = stroke; c.lineWidth = 1; c.stroke(); }
+  };
+  const pic = (key, x, y, w, h) => {
+    const i = PICS[key];
+    if (!i || !i.complete || !i.naturalWidth) return;
+    const ratio = i.naturalHeight / i.naturalWidth;
+    if (!w) w = h / ratio;
+    if (!h) h = w * ratio;
+    c.drawImage(i, x - w / 2, y - h / 2, w, h);
+  };
+  const wrap = (str, size, max) => {
+    font(size);
+    const lines = [''];
+    str.split(' ').forEach(word => {
+      const i = lines.length - 1, next = lines[i] ? lines[i] + ' ' + word : word;
+      if (lines[i] && c.measureText(next).width > max) lines.push(word); else lines[i] = next;
+    });
+    return lines;
+  };
+
+  // Höhe berechnen
+  const HEAD = 125;
+  let cols, perCol, pauseLines = [], H;
+  const names = winners.map(x => nameOf(x.id)).join(' & ');
+  const winLines = winners.length ? wrap(names, 30, 450) : [];
+  const winH = winners.length ? 190 + winLines.length * 36 : 0;
+  if (r) {
+    cols = r.matches.length > 1 ? 2 : 1;
+    if (r.pause.length) pauseLines = wrap('Pause: ' + r.pause.map(nameOf).join(', '), 20, 470);
+    H = HEAD + 16 + Math.ceil(r.matches.length / cols) * 202 + (pauseLines.length ? pauseLines.length * 26 + 40 : 4);
+  } else {
+    cols = list.length > 9 ? 2 : 1;
+    perCol = Math.ceil(list.length / cols);
+    H = HEAD + 14 + (winH ? winH + 12 : 0) + perCol * 59 + 7;
+  }
+  cv.width = W * 2; cv.height = H * 2;
+  c.scale(2, 2);
+  c.fillStyle = '#f4f5ef'; c.fillRect(0, 0, W, H);
+
+  // Kopf mit Spielfeld und Schläger
+  c.fillStyle = sp.c; c.fillRect(0, 0, W, HEAD);
+  c.save();
+  const scale = 190 / sp.w;
+  c.translate(W - 16 - 190, 16); c.scale(scale, scale);
+  c.globalAlpha = .6; c.strokeStyle = sp.on; c.lineWidth = 1.5 / scale;
+  c.stroke(new Path2D(`M0 0H${sp.w}V${sp.h}H0Z${sp.p}`));
+  c.lineWidth = 3 / scale; c.setLineDash([3 / scale, 2 / scale]);
+  c.stroke(new Path2D(`M${sp.w / 2} 0V${sp.h}`));
+  c.restore();
+  const img = PICS[t.sport];
+  if (img && img.complete && img.naturalWidth) {
+    const w = 118, h = w * img.naturalHeight / img.naturalWidth;
+    c.drawImage(img, W - w - 4, HEAD - h - 3, w, h);
+  }
+  const date = new Date(t.date).toLocaleDateString('de-DE');
+  text(`${t.name} · ${r ? sp.n : date}`, 24, 34, 16, false, sp.on, 290);
+  text(r ? `Runde ${shown + 1}` : t.done ? 'Endstand' : 'Zwischenstand', 24, 72, 34, true, sp.on, 290);
+
+  const ink = '#14241d', mut = '#4d5a53';
+  if (r) {
+    const w = cols === 2 ? 248 : 508;
+    r.matches.forEach((m, i) => {
+      const x = 16 + (i % cols) * 260, y = HEAD + 16 + Math.floor(i / cols) * 202;
+      box(x, y, w, 190, 18, '#fff');
+      text(`Platz ${i + 1}`, x + 12, y + 24, 19, true, ink);
+      [[m.a, y + 44], [m.b, y + 126]].forEach(([team, ty]) => {
+        box(x + 12, ty, w - 24, 52, 12, null, '#c5cbbd');
+        text(team.map(nameOf).join(' & '), x + w / 2, ty + 27, 21, true, ink, w - 36, 'center');
+      });
+      text('gegen', x + w / 2, y + 112, 15, false, mut, 0, 'center');
+    });
+    if (pauseLines.length) {
+      const y = HEAD + 16 + Math.ceil(r.matches.length / cols) * 202;
+      box(16, y, 508, pauseLines.length * 26 + 24, 14, '#e6e9df');
+      pauseLines.forEach((l, i) => text(l, 32, y + 26 + i * 26, 20, false, ink));
+    }
+  } else {
+    let top = HEAD + 14;
+    if (winners.length) {
+      box(16, top, 508, winH, 18, '#fff');
+      pic('rosette', W / 2, top + 74, 0, 124);
+      text(winners.length > 1 ? 'Gemeinsam gewonnen' : 'Gewonnen hat', W / 2, top + 158, 17, false, mut, 0, 'center');
+      winLines.forEach((l, i) => text(l, W / 2, top + 190 + i * 36, 30, true, ink, 470, 'center'));
+      top += winH + 12;
+    }
+    const w = cols === 2 ? 249 : 508;
+    list.forEach((row, i) => {
+      const x = 16 + Math.floor(i / perCol) * 259, y = top + (i % perCol) * 59;
+      box(x, y, w, 52, 12, '#fff');
+      text(String(row.rank), x + 12, y + 27, 21, true, ink);
+      text(nameOf(row.id), x + 48, y + 27, 21, false, ink, w - 120);
+      text(String(row.s), x + w - 40, y + 27, 21, true, ink, 0, 'right');
+      pic('rosette', x + w - 22, y + 26, 0, 32);
+    });
+  }
+  return cv;
+}
+
+function share(kind) {
+  const url = shareImage(kind).toDataURL('image/png');
+  const bin = atob(url.split(',')[1]), bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const name = kind === 'round' ? `runde-${shown + 1}.png` : 'rangliste.png';
+  // ohne Teilen-Menü: Bild anzeigen
+  const show = () => {
+    const el = document.createElement('div');
+    el.id = 'pic';
+    el.innerHTML = `<div>Bild gedrückt halten zum Speichern oder Teilen</div><img alt="Bild zum Teilen" src="${url}"><button data-s>Bild speichern</button><button data-x>Schließen</button>`;
+    el.querySelector('[data-s]').onclick = () => {
+      const a = document.createElement('a');
+      a.href = url; a.download = name;
+      document.body.appendChild(a); a.click(); a.remove();
+    };
+    el.querySelector('[data-x]').onclick = () => el.remove();
+    document.body.appendChild(el);
+  };
+  let file = null;
+  try { file = new File([bytes], name, { type: 'image/png' }); } catch (e) {}
+  if (file && navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+    navigator.share({ files: [file] }).catch(e => { if (e.name !== 'AbortError') show(); });
+  } else show();
+}
+
 const views = {
   start() {
     if (!setup) newSetup();
@@ -469,18 +686,21 @@ const views = {
     if (shown === null || shown > last) shown = last;
     const r = t.rounds[shown], isLast = shown === last;
     const team = (m, i, side) => `<button class="team ${m.w === side ? 'on' : ''}" aria-pressed="${m.w === side}" data-a="win" data-v="${i}:${side}">${m.w === side ? '✓ ' : ''}${esc(nameOf(m[side][0]))} &amp; ${esc(nameOf(m[side][1]))}</button>`;
-    return header(`${t.name} · ${SPORTS[t.sport].n}`, `Runde ${shown + 1}`, t.sport) + `<main>
+    return header(`${t.name} · ${SPORTS[t.sport].n}`, `Runde ${shown + 1}`, t.sport) + `<main class="roundview"><div class="round"><div class="col">
       ${last > 0 ? `<div class="row"><button data-a="nav" data-v="-1" ${shown === 0 ? 'disabled style="opacity:.35"' : ''}>‹ Zurück</button><span class="mut">${shown + 1} von ${last + 1}</span><button data-a="nav" data-v="1" ${isLast ? 'disabled style="opacity:.35"' : ''}>Weiter ›</button></div>` : ''}
       <div class="mut">Tippe auf das Siegerteam. Nochmal tippen hebt es auf.</div>
-      ${r.matches.map((m, i) => `<div class="card"><b>Platz ${i + 1}</b>${team(m, i, 'a')}
-        <div class="vs">gegen</div>${team(m, i, 'b')}</div>`).join('')}
+      <div class="courts">${r.matches.map((m, i) => `<div class="card"><b>Platz ${i + 1}</b>${team(m, i, 'a')}
+        <div class="vs">gegen</div>${team(m, i, 'b')}</div>`).join('')}</div>
       ${r.pause.length ? `<div class="pause"><b>Pause:</b> ${r.pause.map(id => esc(nameOf(id))).join(', ')}</div>` : ''}
+      </div><div class="col">
+      <div class="grid2"><button class="ghost" data-a="board">⤢ Groß anzeigen</button><button class="ghost" data-a="share" data-v="round">Teilen ↗</button></div>
       ${isLast ? `<button class="ghost" data-a="att">Jemand kommt oder geht</button>
         ${t.done ? '<div class="pause">Das Turnier ist beendet. Eine neue Runde setzt es fort.</div>' : ''}
         <button class="big" data-a="next">Nächste Runde auslosen</button>
         <button data-a="redraw">Diese Runde neu auslosen</button>
         <button data-a="finish">Turnier beenden</button>` : `<button class="big" data-a="latest">Zur aktuellen Runde</button>`}
-    </main>`;
+      <button class="sw" role="switch" aria-checked="${!!S.awake}" data-a="awake"><span>Display anlassen${'wakeLock' in navigator ? '' : '<br><span class="mut">Auf diesem Gerät nicht möglich</span>'}</span><i></i></button>
+      </div></div></main>`;
   },
 
   rank() {
@@ -490,6 +710,7 @@ const views = {
     const first = list.filter(r => r.rank === 1 && r.s > 0);
     return header(`${t.name}${t.done ? ' · Endstand' : ''}`, 'Rangliste', t.sport) + `<main>
       ${t.done && first.length ? `<div class="card winner"><img alt="Siegerrosette" src="${IMG.rosette || ''}"><span class="mut">${first.length > 1 ? 'Gemeinsam gewonnen' : 'Gewonnen hat'}</span><b>${first.map(r => esc(nameOf(r.id))).join(' &amp; ')}</b></div>` : ''}
+      <button class="ghost" data-a="share" data-v="rank">Teilen ↗</button>
       ${list.map(r => `<div class="rank"><b>${r.rank}</b><span class="grow">${esc(nameOf(r.id))}${r.on ? '' : ' <span class="mut">(gegangen)</span>'}</span>
         <span class="mut">${r.n} Sp. · ${Math.round(r.q * 100)} %</span><span class="n">${r.s}<img alt="Schleifchen" src="${IMG.rosette || ''}"></span></div>`).join('')}
       <div class="mut">Spiele zählen, sobald ein Ergebnis eingetragen ist.</div>
@@ -606,6 +827,9 @@ const actions = {
   },
   finish() { ask('Turnier beenden?', 'Du kannst danach noch Ergebnisse korrigieren.', [['Beenden', finish], ['Abbrechen']]); },
   edit: editPlayer,
+  board,
+  share,
+  awake() { S.awake = !S.awake; save(); keepAwake(); render(); },
   export() {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([JSON.stringify(S)], { type: 'application/json' }));
